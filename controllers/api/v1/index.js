@@ -6,6 +6,13 @@ import { generateToken } from "../../../utils/helper.js";
 import { formatDateTime } from "../../../utils/helper.js";
 import { formatDate } from "date-fns";
 import { generateGurudwaraQR } from "../../../services/qrCode.js";
+import { FIXED_OTP, FIXED_OTP_PHONES } from "../../../utils/dotenv.js";
+
+// Test / review numbers that always use a fixed OTP (configured in .env)
+const isFixedOtpPhone = (phone) => {
+  const last10 = String(phone || "").replace(/\D/g, "").slice(-10);
+  return last10.length === 10 && FIXED_OTP_PHONES.includes(last10);
+};
 import {
   uploadImage,
   deleteImage,
@@ -72,8 +79,8 @@ export const sendOtp = async (req, res, next) => {
     // Delete any existing otp for the phone number
     await db.query(`DELETE FROM otps WHERE phone = ?`, [phone]);
 
-    // Generate otp
-    const otp = generateOTP();
+    // Generate otp (fixed OTP for configured test numbers)
+    const otp = isFixedOtpPhone(phone) ? Number(FIXED_OTP) : generateOTP();
     const expiresAt = new Date(Date.now() + 60 * 1000); // OTP expires in 1 minute
 
     // Save otp into the database
@@ -119,12 +126,16 @@ export const verifyOtp = async (req, res, next) => {
       });
     }
 
-    //Verify otp
-    const [otpRows] = await db.query(
-      `SELECT * FROM otps WHERE phone = ? AND otp = ? AND expires_at > NOW() ORDER BY id DESC LIMIT 1`,
-      [phone, otp]
-    );
-    if (otpRows.length === 0) {
+    //Verify otp (fixed OTP numbers are always accepted, no expiry)
+    const isFixedOtp =
+      isFixedOtpPhone(phone) && String(otp).trim() === String(FIXED_OTP);
+    const [otpRows] = isFixedOtp
+      ? [[]]
+      : await db.query(
+          `SELECT * FROM otps WHERE phone = ? AND otp = ? AND expires_at > NOW() ORDER BY id DESC LIMIT 1`,
+          [phone, otp]
+        );
+    if (!isFixedOtp && otpRows.length === 0) {
       return apiResponse(res, {
         error: true,
         code: 400,
@@ -133,7 +144,11 @@ export const verifyOtp = async (req, res, next) => {
       });
     }
 
-    await db.query(`DELETE FROM otps WHERE id = ?`, [otpRows[0].id]);
+    if (isFixedOtp) {
+      await db.query(`DELETE FROM otps WHERE phone = ?`, [phone]);
+    } else {
+      await db.query(`DELETE FROM otps WHERE id = ?`, [otpRows[0].id]);
+    }
 
     // Check if user exists if not create new user
     let userId;
