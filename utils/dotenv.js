@@ -23,7 +23,8 @@ export const SESSION_SECRET = process.env.SESSION_SECRET;
 // ENCRYPTION SECRET
 export const ENCRYPTION_SECRET = process.env.ENCRYPTION_SECRET;
 
-// CLOUDINARY
-export const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME;
-export const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY;
-export const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET;
+// PUBLIC BASE URL (used to build absolute image URLs for the mobile app)
+export const BASE_URL = process.env.BASE_URL || '';
+
+// Set COOKIE_SECURE=true only when the site is served over HTTPS
+export const COOKIE_SECURE = process.env.COOKIE_SECURE === 'true';

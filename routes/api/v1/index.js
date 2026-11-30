@@ -5,8 +5,20 @@ import { sendOtp } from "../../../controllers/api/v1/index.js";
 import { verifyOtp } from "../../../controllers/api/v1/index.js";
 import { getAllGurudwaras } from "../../../controllers/api/v1/index.js";
 import * as MOBILEAPI from "../../../controllers/api/v1/index.js";
+import { absoluteUploadUrls } from "../../../middleware/absoluteUrls.js";
 
 const apiRouter = express.Router();
+
+// Convert stored "/uploads/..." image paths into absolute URLs in all API responses
+apiRouter.use(absoluteUploadUrls);
+
+// Upload an image to server (multipart field: "image"; optional field "folder")
+apiRouter.post(
+  "/uploadImage",
+  verifyToken,
+  multerMiddleware,
+  MOBILEAPI.uploadImageApi
+);
 
 apiRouter.post("/sendOtp", multerMiddleware, sendOtp);
 apiRouter.post("/verifyOtp", multerMiddleware, verifyOtp);

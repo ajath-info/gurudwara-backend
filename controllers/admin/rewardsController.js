@@ -2,7 +2,8 @@ import { db } from "../../utils/db.js";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs/promises";
-import { uploadMultipleImagesToCloudinary } from "../../services/cloudinary.js";
+import { uploadMultipleImages, deleteImage, deleteMultipleImages } from "../../services/upload.js";
+import { parseImageUrls } from "../../utils/helper.js";
 
 // Get __dirname equivalent in ES modules
 const __filename = fileURLToPath(import.meta.url);
@@ -59,7 +60,7 @@ export const rewardController = {
       // Parse JSON image_urls
       const formattedRewards = rewards.map((reward) => ({
         ...reward,
-        image_urls: reward.image_urls ? JSON.parse(reward.image_urls) : [],
+        image_urls: parseImageUrls(reward.image_urls),
       }));
 
       const totalPages = Math.ceil(total / limit);
@@ -120,9 +121,7 @@ export const rewardController = {
       }
 
       const reward = rewards[0];
-      reward.image_urls = reward.image_urls
-        ? JSON.parse(reward.image_urls)
-        : [];
+      reward.image_urls = parseImageUrls(reward.image_urls);
 
       // Restrict local admins to their own gurudwara's rewards
       if (
@@ -236,15 +235,15 @@ export const rewardController = {
           }
         }
 
-        // Upload all files to Cloudinary
+        // Save all files to local public/uploads folder
         try {
-          const uploadedUrls = await uploadMultipleImagesToCloudinary(
+          const uploadedUrls = await uploadMultipleImages(
             files,
             'rewards'
           );
           imageUrlsArray = [...imageUrlsArray, ...uploadedUrls];
         } catch (uploadError) {
-          console.error("Error uploading files to Cloudinary:", uploadError);
+          console.error("Error uploading files:", uploadError);
           req.session = req.session || {};
           req.session.toast = {
             type: "error",
@@ -329,9 +328,7 @@ export const rewardController = {
       }
 
       const reward = rewards[0];
-      reward.image_urls = reward.image_urls
-        ? JSON.parse(reward.image_urls)
-        : [];
+      reward.image_urls = parseImageUrls(reward.image_urls);
 
       res.render("rewards/edit", {
         title: `Edit Reward - ${reward.title}`,
@@ -378,9 +375,7 @@ export const rewardController = {
       // Keep existing images if requested
       if (keep_existing_images === "true") {
         try {
-          const existingImages = rewards[0].image_urls
-            ? JSON.parse(rewards[0].image_urls)
-            : [];
+          const existingImages = parseImageUrls(rewards[0].image_urls);
           imageUrlsArray = [...existingImages];
         } catch (error) {
           console.log("Error parsing existing images");
@@ -419,15 +414,15 @@ export const rewardController = {
           }
         }
 
-        // Upload all files to Cloudinary
+        // Save all files to local public/uploads folder
         try {
-          const uploadedUrls = await uploadMultipleImagesToCloudinary(
+          const uploadedUrls = await uploadMultipleImages(
             files,
             'rewards'
           );
           imageUrlsArray = [...imageUrlsArray, ...uploadedUrls];
         } catch (uploadError) {
-          console.error("Error uploading files to Cloudinary:", uploadError);
+          console.error("Error uploading files:", uploadError);
           req.session = req.session || {};
           req.session.toast = {
             type: "error",
@@ -462,6 +457,12 @@ export const rewardController = {
           admin.gurudwara_id,
         ]
       );
+
+      // Remove local image files that are no longer referenced
+      const removedImages = parseImageUrls(rewards[0].image_urls).filter(
+        (u) => !imageUrlsArray.includes(u)
+      );
+      await deleteMultipleImages(removedImages);
 
       req.session = req.session || {};
       req.session.toast = {
@@ -612,22 +613,13 @@ export const rewardController = {
         return res.redirect("/admin/rewards");
       }
 
-      let imageUrls = rewards[0].image_urls
-        ? JSON.parse(rewards[0].image_urls)
-        : [];
+      let imageUrls = parseImageUrls(rewards[0].image_urls);
 
       // Remove the specified image URL
       imageUrls = imageUrls.filter((url) => url !== image_url);
 
-      // Delete the file from the filesystem if it’s a local upload
-      if (image_url.startsWith("/uploads/rewards/")) {
-        const filePath = path.join(__dirname, "../../public", image_url);
-        try {
-          await fs.unlink(filePath);
-        } catch (err) {
-          console.warn(`Could not delete file ${filePath}:`, err);
-        }
-      }
+      // Delete the file from public/uploads if it is a local upload
+      await deleteImage(image_url);
 
       await db.query(
         `UPDATE rewards SET image_urls = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND gurudwara_id = ?`,

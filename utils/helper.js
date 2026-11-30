@@ -35,6 +35,25 @@ export const generateOTP = () => {
 };
 
 /**
+ * Safely normalise an image_urls value coming from MySQL.
+ * mysql2 returns JSON columns already parsed (array), but older rows / string
+ * columns may be a JSON string. Always returns an array.
+ */
+export const parseImageUrls = (value) => {
+  if (!value) return [];
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+    } catch {
+      return value.trim() ? [value] : [];
+    }
+  }
+  return [];
+};
+
+/**
  * 
 */  
 export const formatDateTime = (dateValue) => {

@@ -6,6 +6,53 @@ import { generateToken } from "../../../utils/helper.js";
 import { formatDateTime } from "../../../utils/helper.js";
 import { formatDate } from "date-fns";
 import { generateGurudwaraQR } from "../../../services/qrCode.js";
+import {
+  uploadImage,
+  deleteImage,
+  toRelativeUploadPath,
+} from "../../../services/upload.js";
+
+/**
+ * POST /api/v1/uploadImage
+ * multipart/form-data: image=<file>, folder=<optional: profiles|misc>
+ * Saves the image in public/uploads/<folder> and returns its URL.
+ */
+export const uploadImageApi = async (req, res, next) => {
+  try {
+    const fileField = req.files?.image || req.files?.file;
+    if (!fileField) {
+      return apiResponse(res, {
+        error: true,
+        code: 400,
+        status: 0,
+        message: "Image file is required (field name: image)",
+      });
+    }
+    const file = Array.isArray(fileField) ? fileField[0] : fileField;
+    if (!/^image\/(jpeg|jpg|png|gif|webp)$/.test(file.mimetype)) {
+      return apiResponse(res, {
+        error: true,
+        code: 400,
+        status: 0,
+        message: "Only image files (jpeg, jpg, png, gif, webp) are allowed",
+      });
+    }
+    const allowedFolders = ["profiles", "misc"];
+    const folder = allowedFolders.includes(req.body?.folder)
+      ? req.body.folder
+      : "profiles";
+    const url = await uploadImage(file, folder);
+    return apiResponse(res, {
+      error: false,
+      code: 200,
+      status: 1,
+      message: "Image uploaded successfully",
+      payload: { url },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
 
 export const sendOtp = async (req, res, next) => {
   try {
@@ -98,8 +145,8 @@ export const verifyOtp = async (req, res, next) => {
     if (userRows.length === 0) {
       // Create new user
       const [insertResult] = await db.query(
-        `INSERT INTO users (phone, fcm_token, device_type) VALUES(?,?,?)`,
-        [phone, fcmToken, deviceType]
+        `INSERT INTO users (phone, profile_image, fcm_token, device_type) VALUES(?,?,?,?)`,
+        [phone, "", fcmToken || "", ["A", "I", "W"].includes(deviceType) ? deviceType : "W"]
       );
       if (insertResult.affectedRows === 0) {
         return apiResponse(res, {
@@ -117,7 +164,11 @@ export const verifyOtp = async (req, res, next) => {
 
       await db.query(
         `UPDATE users SET fcm_token = ?, device_type = ? WHERE id = ?`,
-        [fcmToken, deviceType, userId]
+        [
+          fcmToken || userRows[0].fcm_token || "",
+          ["A", "I", "W"].includes(deviceType) ? deviceType : userRows[0].device_type,
+          userId,
+        ]
       );
     }
 
@@ -1491,7 +1542,29 @@ export const editProfile = async (req, res, next) => {
       });
     }
 
-    const { name, phone, profileImage } = req.body;
+    const { name, phone } = req.body;
+    let { profileImage } = req.body;
+
+    // Profile image uploaded as a file (multipart field: profileImage / profile_image / image)
+    const uploadedFile =
+      req.files?.profileImage || req.files?.profile_image || req.files?.image;
+    let newLocalImage = null;
+    if (uploadedFile) {
+      const file = Array.isArray(uploadedFile) ? uploadedFile[0] : uploadedFile;
+      if (!/^image\/(jpeg|jpg|png|gif|webp)$/.test(file.mimetype)) {
+        return apiResponse(res, {
+          error: true,
+          code: 400,
+          status: 0,
+          message: "Only image files (jpeg, jpg, png, gif, webp) are allowed",
+        });
+      }
+      profileImage = await uploadImage(file, "profiles");
+      newLocalImage = profileImage;
+    } else if (typeof profileImage === "string") {
+      // Store own-server image URLs as relative paths (/uploads/...)
+      profileImage = toRelativeUploadPath(profileImage, req);
+    }
 
     const errors = [];
     if (name && (name.length === 0 || name.length > 150)) {
@@ -1504,11 +1577,16 @@ export const editProfile = async (req, res, next) => {
       }
     }
 
-    if (profileImage && !validator.isURL(profileImage)) {
+    if (
+      profileImage &&
+      !profileImage.startsWith("/uploads/") &&
+      !validator.isURL(profileImage)
+    ) {
       errors.push("Enter a valid profile image");
     }
 
     if (errors.length > 0) {
+      if (newLocalImage) await deleteImage(newLocalImage);
       return apiResponse(res, {
         error: true,
         code: 400,
@@ -1516,6 +1594,13 @@ export const editProfile = async (req, res, next) => {
         message: errors[0],
       });
     }
+
+    // Remember previous image so the old local file can be removed after update
+    const [prevRows] = await db.query(
+      `SELECT profile_image FROM users WHERE id = ?`,
+      [userId]
+    );
+    const previousImage = prevRows[0]?.profile_image;
 
     const updateFields = {};
     if (name) updateFields.name = name;
@@ -1542,12 +1627,22 @@ export const editProfile = async (req, res, next) => {
       values
     );
     if (insert.affectedRows === 0) {
+      if (newLocalImage) await deleteImage(newLocalImage);
       return apiResponse(res, {
         error: true,
         code: 400,
         status: 0,
         message: "Error in updating the user",
       });
+    }
+
+    // Delete the old locally stored profile image if it was replaced
+    if (
+      updateFields.profile_image &&
+      previousImage &&
+      previousImage !== updateFields.profile_image
+    ) {
+      await deleteImage(previousImage);
     }
 
     // Fetched the updated user

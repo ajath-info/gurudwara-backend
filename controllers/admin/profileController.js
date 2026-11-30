@@ -3,7 +3,7 @@ import bcrypt from "bcrypt";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs/promises";
-import { uploadImageToCloudinary } from "../../services/cloudinary.js";
+import { uploadImage, deleteImage } from "../../services/upload.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,11 +86,11 @@ export const profileController = {
           return res.redirect("/admin/profile");
         }
 
-        // Upload to Cloudinary
+        // Save to local public/uploads/avatars
         try {
-          avatar = await uploadImageToCloudinary(file, 'avatars');
+          avatar = await uploadImage(file, 'avatars');
         } catch (uploadError) {
-          console.error("Error uploading avatar to Cloudinary:", uploadError);
+          console.error("Error uploading avatar:", uploadError);
           req.session.toast = {
             type: "error",
             message: "Error uploading avatar. Please try again.",
@@ -120,6 +120,11 @@ export const profileController = {
           message: "Failed to update profile",
         };
         return res.redirect("/admin/profile");
+      }
+
+      // Remove old local avatar file once the new one is saved (skips non-local URLs)
+      if (admin.avatar && admin.avatar !== avatar) {
+        await deleteImage(admin.avatar);
       }
 
       // Update session with new admin data

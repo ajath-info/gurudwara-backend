@@ -121,3 +121,6 @@ dist
 .pnp.*
 
 # End of https://mrkandreev.name/snippets/gitignore-generator/#Node
+# Seed output (contains generated admin passwords)
+seed-credentials.txt
+

@@ -15,6 +15,7 @@ import { toastMiddleware } from "./middleware/toast.js";
 import expressLayouts from "express-ejs-layouts";
 
 const app = express();
+// Running behind nginx reverse proxy (needed for correct client IP / protocol)
 app.set('trust proxy', 1);
 
 // Middlewares
@@ -22,10 +23,24 @@ app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
-        scriptSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "https://res.cloudinary.com"],
+        scriptSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          "https://cdn.tailwindcss.com",
+          "https://cdn.datatables.net",
+          "https://cdn.jsdelivr.net",
+          "https://code.jquery.com",
+          "https://cdnjs.cloudflare.com",
+        ],
+        // admin views use inline event handlers (onclick, onerror, ...)
+        scriptSrcAttr: ["'unsafe-inline'"],
+        // images are served locally from /uploads; https: allows manually added external image URLs
+        imgSrc: ["'self'", "data:", "blob:", "https:"],
+        // site may be served over plain HTTP (IP address), don't force https sub-resources
+        upgradeInsecureRequests: null,
       },
     },
+    crossOriginResourcePolicy: { policy: "cross-origin" },
   })
 );
 app.set("view engine", "ejs");
@@ -36,14 +51,13 @@ app.use(cookieParser());
 app.use(bodyParser.json({ limit: "50mb" }));
 app.use(bodyParser.urlencoded({ limit: "50mb", extended: true }));
 
-app.set("trust proxy", false);
 app.use(
   session({
     secret: DOTENV.SESSION_SECRET,
     resave: false,
     saveUninitialized: true,
     cookie: {
-      secure: DOTENV.NODE_ENV === "production",
+      secure: DOTENV.COOKIE_SECURE,
     },
   })
 );

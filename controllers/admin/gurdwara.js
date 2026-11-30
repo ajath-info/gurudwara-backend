@@ -4,7 +4,8 @@ import { fileURLToPath } from "url";
 import fs from "fs/promises";
 import bcrypt from "bcrypt";
 import { generateGurudwaraQR } from "../../services/qrCode.js";
-import { uploadMultipleImagesToCloudinary } from "../../services/cloudinary.js";
+import { uploadMultipleImages, deleteMultipleImages } from "../../services/upload.js";
+import { parseImageUrls } from "../../utils/helper.js";
 
 // Get __dirname equivalent in ES modules
 const __filename = fileURLToPath(import.meta.url);
@@ -284,15 +285,15 @@ export const gurudwaraController = {
           }
         }
 
-        // Upload all files to Cloudinary
+        // Save all files to local public/uploads folder
         try {
-          const uploadedUrls = await uploadMultipleImagesToCloudinary(
+          const uploadedUrls = await uploadMultipleImages(
             files,
             'gurudwaras'
           );
           imageUrlsArray = [...imageUrlsArray, ...uploadedUrls];
         } catch (uploadError) {
-          console.error("Error uploading files to Cloudinary:", uploadError);
+          console.error("Error uploading files:", uploadError);
           req.session = req.session || {};
           req.session.toast = {
             type: "error",
@@ -387,8 +388,8 @@ export const gurudwaraController = {
       // Create local admin account for this gurudwara
       try {
         await db.query(
-          `INSERT INTO admins (username, email, password, role, gurudwara_id, status) 
-           VALUES (?, ?, ?, 'local_admin', ?, '1')`,
+          `INSERT INTO admins (username, avatar, email, password, role, gurudwara_id, status) 
+           VALUES (?, '', ?, ?, 'local_admin', ?, '1')`,
           [username, email, hashedPassword, gurudwaraId]
         );
 
@@ -556,9 +557,7 @@ export const gurudwaraController = {
       // Keep existing images if requested
       if (keep_existing_images === "true") {
         try {
-          const existingImages = JSON.parse(
-            existingGurudwara[0].image_urls || "[]"
-          );
+          const existingImages = parseImageUrls(existingGurudwara[0].image_urls);
           imageUrlsArray = [...existingImages];
         } catch (error) {
           console.log("Error parsing existing images");
@@ -599,15 +598,15 @@ export const gurudwaraController = {
           }
         }
 
-        // Upload all files to Cloudinary
+        // Save all files to local public/uploads folder
         try {
-          const uploadedUrls = await uploadMultipleImagesToCloudinary(
+          const uploadedUrls = await uploadMultipleImages(
             files,
             'gurudwaras'
           );
           imageUrlsArray = [...imageUrlsArray, ...uploadedUrls];
         } catch (uploadError) {
-          console.error("Error uploading files to Cloudinary:", uploadError);
+          console.error("Error uploading files:", uploadError);
           req.session = req.session || {};
           req.session.toast = {
             type: "error",
@@ -654,6 +653,12 @@ export const gurudwaraController = {
           id,
         ]
       );
+
+      // Remove local image files that are no longer referenced
+      const removedImages = parseImageUrls(existingGurudwara[0].image_urls).filter(
+        (u) => !imageUrlsArray.includes(u)
+      );
+      await deleteMultipleImages(removedImages);
 
       req.session = req.session || {};
       req.session.toast = {
